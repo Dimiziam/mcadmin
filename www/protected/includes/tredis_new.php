@@ -14,6 +14,13 @@ require_once 'Rediska.php';
 class TRedis {
 
 	/**
+	 * Suffix of the Redis set that holds the cache keys of a tag.
+	 * Tags used to be lists (LREM + RPUSH on every tagged read, O(n) per call);
+	 * old lists under the bare tag name are still read and deleted.
+	 */
+	const TAG_SET_SUFFIX = ':keys';
+
+	/**
 	 * Variable to stopre instance of class
 	 *
 	 * @var TRedis
@@ -146,17 +153,15 @@ class TRedis {
 			// Process tags
 			foreach ($tags as $tag) {
 				// Get tag keys
-				$tagKeys = $connection->getList($tag);
+				$tagKeys = $this->_getTagKeys($connection, $tag);
 
 				// Delete values of all keys
 				if (!empty($tagKeys) && !$connection->delete($tagKeys)) {
 					$result = false;
 				}
 
-				// Delete keys from tag list
-				if (!$connection->delete($tag)) {
-					$result = false;
-				}
+				// Delete the tag set and the legacy tag list
+				$connection->delete(array($tag . self::TAG_SET_SUFFIX, $tag));
 			}
 		}
 
@@ -183,7 +188,7 @@ class TRedis {
 			// Process tags
 			foreach ($tags as $tag) {
 				// Get tag keys
-				$tagKeys = $connection->getList($tag);
+				$tagKeys = $this->_getTagKeys($connection, $tag);
 
 				// Get keys values
 				if (!empty($tagKeys)) {
@@ -245,11 +250,8 @@ class TRedis {
 			foreach ($tags as $tag) {
 				// Process keys
 				foreach ($keys as $key) {
-					// Delete key from tag if it exists
-					$connection->deleteFromList($tag, $key);
-					
-					// Set key to tag
-					$connection->appendToList($tag, $key);
+					// Add key to tag set (no-op if already there)
+					$connection->addToSet($tag . self::TAG_SET_SUFFIX, $key);
 				}
 			}
 		}
@@ -283,11 +285,8 @@ class TRedis {
 			foreach ($tags as $tag) {
 				// Process keys
 				foreach ($keys as $key) {
-					// Delete key from tag if it exists
-					$connection->deleteFromList($tag, $key);
-
-					// Set key to tag
-					$connection->appendToList($tag, $key);
+					// Add key to tag set (no-op if already there)
+					$connection->addToSet($tag . self::TAG_SET_SUFFIX, $key);
 				}
 			}
 
@@ -298,6 +297,25 @@ class TRedis {
 		}
 
 		return $result;
+	}
+
+	/**
+	 * Method to get all cache keys of a tag: members of the tag set
+	 * plus entries of a legacy tag list, if one is left
+	 *
+	 * @param Rediska $connection
+	 * @param string $tag
+	 * @return array
+	 */
+	private function _getTagKeys($connection, $tag)
+	{
+		$setKeys = $connection->getSet($tag . self::TAG_SET_SUFFIX);
+		$listKeys = $connection->getList($tag);
+
+		return array_values(array_unique(array_merge(
+			is_array($setKeys) ? $setKeys : array(),
+			is_array($listKeys) ? $listKeys : array()
+		)));
 	}
 
 	/**
