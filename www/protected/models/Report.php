@@ -433,11 +433,13 @@ class Report extends InfoModel
 				#echo $item['amount'];
 				#echo "<br>";
 
-				$forJson[] = array((int)$item['myadate'] * 1000, ((float)$item['amount']/$days_in_month)*10);
+				$forJson[] = array(strtotime($item['DateFormat'] . ' UTC') * 1000, ((float)$item['amount']/$days_in_month)*10);
 			}
 		} else {
 			foreach ($items as $item) {
-				$forJson[] = array((int)$item['myadate'] * 1000, (float)$item['amount']);
+				// UTC midnight of the month start: the chart renders dates in UTC, and
+				// UNIX_TIMESTAMP() uses the MySQL session timezone, shifting points to the previous day
+				$forJson[] = array(strtotime($item['DateFormat'] . ' UTC') * 1000, (float)$item['amount']);
 			}
 		}
 
